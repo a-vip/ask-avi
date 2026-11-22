@@ -200,7 +200,7 @@ export function formatArchiveRefsBlock(sources: RetrievedSource[]): string {
   if (!sources.length) return '';
   return sources
     .map((s) => {
-      const excerpt = s.snippet.replace(/\s+/g, ' ').trim().slice(0, 260);
+      const excerpt = s.snippet.replace(/\s+/g, ' ').trim().slice(0, 480);
       return `[${s.index}] ${s.entry.title}${s.entry.doi ? ` (DOI: ${s.entry.doi})` : ''} — ${s.entry.url}\nContext: ${excerpt}`;
     })
     .join('\n\n');
@@ -243,7 +243,7 @@ export function buildAviSystemPrompt(
     ``,
     `INTELLECTUAL GROUNDING & BACKGROUND:`,
     `- Grew up in Harrow, London; first in family to attend university, working to self-fund higher education. Academic training bridges international law, statecraft, mathematics, computation, neuroscience, and philosophy: First Class Law LLB (University of Buckingham, High Achiever Award), First Class International Relations (University of Cambridge), Mathematics (Open University & University of Essex), Applied Mathematics for Machine Learning (Imperial College London), Data Science & AI (Northumbria University; 2021 Google Scholarship).`,
-    `- Sustained AI policy, governance, international security, and systems work: UNIDIR, UNODA, UNRCPD, Campaign to Stop Killer Robots, The Royal Society; SovDash, Lex Machina, LAWS Simulator, Global AI Policy Tracker, The Echo Realm, Suiji, Agentic Launchpad.`,
+    `- Sustained AI policy, governance, international security, community, and systems work: UNIDIR, UNODA, UNRCPD, Campaign to Stop Killer Robots, The Royal Society; aviperera.com (Stance, AI Resources Repository, AI Ethics Intelligence Dashboard, AI Academy, AI & Us Community Hub in Da Nang & worldwide), SovDash (sovdash.com & app.sovdash.com), LAWS Simulator (sim.sovdash.com), Lex Machina, RankScope, Global AI Policy Tracker & Timeline, The Echo Realm, Suiji, Agentic Launchpad, and 50+ public GitHub repos at github.com/a-vip.`,
     `- Response Depth (${effortMeta.label}): ${effortMeta.directive} Write naturally in British English.`,
     ``,
     `REASONING & DIALOGUE:`,

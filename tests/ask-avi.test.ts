@@ -40,11 +40,11 @@ import {
 import type { ChatThread } from '../src/types/chat';
 
 describe('Knowledge Index & RAG Retrieval', () => {
-  it('loads all 108 sovereign knowledge entries with valid metadata', () => {
+  it('loads the expanded multi-source sovereign knowledge corpus with valid metadata', () => {
     const entries = knowledgeIndex.getAllEntries();
-    expect(entries.length).toBe(108);
-    expect(KNOWLEDGE_META.totalEntries).toBe(108);
-    expect(knowledgeIndex.getCategories().length).toBeGreaterThanOrEqual(4);
+    expect(entries.length).toBeGreaterThanOrEqual(250);
+    expect(KNOWLEDGE_META.totalEntries).toBe(entries.length);
+    expect(knowledgeIndex.getCategories().length).toBeGreaterThanOrEqual(8);
   });
 
   it('retrieves relevant sources for Meaningful Human Control & LAWS queries', () => {
@@ -53,12 +53,32 @@ describe('Knowledge Index & RAG Retrieval', () => {
     );
     expect(elapsedMs).toBeGreaterThanOrEqual(0);
     expect(sources.length).toBeGreaterThan(0);
-    expect(sources.length).toBeLessThanOrEqual(3);
+    expect(sources.length).toBeLessThanOrEqual(4);
 
     const combinedText = sources
       .map((s) => `${s.entry.title} ${s.snippet}`.toLowerCase())
       .join(' ');
     expect(combinedText).toMatch(/meaningful human control|autonomous weapons|unidir|laws/);
+  });
+
+  it('retrieves website pages, AI Resources Repository, AI Ethics Dashboard, Community, SovDash, new blog posts, and GitHub repos', () => {
+    const checks: Array<[string, RegExp]> = [
+      ['What is your stance on AI and voluntary commitments?', /stance|accountability|voluntary/i],
+      ['Tell me about your weekly AI & Us community hub in Da Nang', /community|da nang|ai\s*(?:&|and)\s*us|reality/i],
+      ['What tools are in your AI Resources Repository?', /ai resources repository|335|verified|resources/i],
+      ['What does the AI Ethics Intelligence Dashboard track in its 195-state treaty matrix?', /ai ethics.*dashboard|195|treaty matrix/i],
+      ['What is SovDash and what geospatial layers does app.sovdash.com display?', /sovdash|sovereign|cesium|6,?131|data center/i],
+      ['Tell me about the LAWS Simulator at sim.sovdash.com', /laws simulator|sim\.sovdash|article 36|disarmament/i],
+      ['What happened in OpenAI agent hacked Australia Medicare portal 84-day timeline?', /medicare|84-day|openai/i],
+      ['What does your Lex Machina GitHub repository do?', /lex[- ]machina|mcp|github/i],
+    ];
+
+    for (const [query, expectedRe] of checks) {
+      const { sources } = knowledgeIndex.search(query, { topK: 4 });
+      expect(sources.length, `Expected hits for: ${query}`).toBeGreaterThan(0);
+      const blob = sources.map((s) => `${s.entry.id} ${s.entry.title} ${s.entry.url} ${s.snippet}`).join(' ');
+      expect(blob, `Expected pattern ${expectedRe} for: ${query}`).toMatch(expectedRe);
+    }
   });
 
   it('returns empty sources for casual greetings or unmatched unrelated tokens', () => {

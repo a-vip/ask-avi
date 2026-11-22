@@ -292,8 +292,8 @@ class AviLLMService {
       .join(' ');
 
     const { sources, elapsedMs } = knowledgeIndex.search(params.query, {
-      topK: 3,
-      minScore: 4.5,
+      topK: 4,
+      minScore: 4.2,
       conversationHint: recentUserHint,
     });
 
@@ -686,8 +686,8 @@ class AviLLMService {
       new Set([plan.coreQuestion, ...plan.archiveQueries].filter((q) => q.length >= 3))
     );
     const resolvedRag = knowledgeIndex.multiSearch(ragQueries, {
-      topK: 4,
-      minScore: isFollowUp && plan.conversationShift === 'pivoting' ? 4.5 : 4.0,
+      topK: effort === 'deep' ? 6 : 5,
+      minScore: isFollowUp && plan.conversationShift === 'pivoting' ? 4.4 : 3.9,
     });
     archiveSources =
       isFollowUp && plan.conversationShift === 'pivoting'
@@ -695,12 +695,12 @@ class AviLLMService {
         : mergeDistinctArchiveSources(
             resolvedRag.sources.length > 0 ? resolvedRag.sources : initialSources,
             resolvedRag.sources,
-            4
+            effort === 'deep' ? 6 : 5
           );
 
     const researchPhase =
       archiveSources.length > 0
-        ? `Examining ${archiveSources.length} archive essay${archiveSources.length > 1 ? 's' : ''} (${archiveSources[0].entry.title.slice(0, 38)}…)`
+        ? `Examining ${archiveSources.length} knowledge source${archiveSources.length > 1 ? 's' : ''} (${archiveSources[0].entry.title.slice(0, 38)}…)`
         : 'Searching archive & live references';
     publishThoughts('', researchPhase);
 

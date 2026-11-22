@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
  * provision database tables, and purge LiteSpeed caches on new theme version rollout.
  */
 add_action('init', static function () {
-  if (get_option('ask_avi_deployment_ver') === '20261120a') {
+  if (get_option('ask_avi_deployment_ver') === '20261123a') {
     return;
   }
 
@@ -21,6 +21,12 @@ add_action('init', static function () {
   if (file_exists($bootstrap)) {
     require_once $bootstrap;
     ask_avi_ensure_tables();
+    if (function_exists('ask_avi_apply_master_prompt_rollout_override')) {
+      ask_avi_apply_master_prompt_rollout_override('20261123a');
+    }
+    if (function_exists('ask_avi_get_live_wp_knowledge')) {
+      ask_avi_get_live_wp_knowledge(true);
+    }
   }
 
   $page = get_page_by_path('ask-avi');
@@ -45,7 +51,7 @@ add_action('init', static function () {
     }
   }
 
-  update_option('ask_avi_deployment_ver', '20261120a', false);
+  update_option('ask_avi_deployment_ver', '20261123a', false);
   flush_rewrite_rules(false);
   do_action('litespeed_purge_all');
   if (class_exists('\LiteSpeed\Purge')) {
@@ -140,7 +146,7 @@ add_action('admin_post_ask_avi_export_csv', static function () {
   exit;
 });
 
-add_action('save_post_post', static function ($post_id) {
+$ask_avi_refresh_wp_corpus = static function ($post_id) {
   if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) {
     return;
   }
@@ -152,7 +158,9 @@ add_action('save_post_post', static function ($post_id) {
       ask_avi_get_live_wp_knowledge(true);
     }
   }
-}, 20);
+};
+add_action('save_post_post', $ask_avi_refresh_wp_corpus, 20);
+add_action('save_post_page', $ask_avi_refresh_wp_corpus, 20);
 
 add_action('deleted_post', static function () {
   update_option('ask_avi_last_post_change_ms', (int) round(microtime(true) * 1000), false);
@@ -269,6 +277,9 @@ function ask_avi_render_admin_page(): void {
   if (file_exists($bootstrap)) {
     require_once $bootstrap;
     ask_avi_ensure_tables();
+    if (function_exists('ask_avi_apply_master_prompt_rollout_override')) {
+      ask_avi_apply_master_prompt_rollout_override('20261123a');
+    }
   }
 
   global $wpdb;
@@ -441,11 +452,11 @@ function ask_avi_render_admin_page(): void {
         <div style="font-size:12px;color:#646970;">Weak internal RAG match</div>
       </div>
       <div style="background:#fff;border:1px solid #ccd0d4;border-radius:6px;padding:12px 14px;">
-        <div style="font-size:11px;text-transform:uppercase;color:#646970;">Live WP Posts Indexed</div>
+        <div style="font-size:11px;text-transform:uppercase;color:#646970;">Live WP Posts &amp; Pages Indexed</div>
         <div style="font-size:22px;font-weight:700;margin-top:4px;"><?php echo $liveCount; ?></div>
         <form method="post" style="margin:4px 0 0;">
           <?php wp_nonce_field('ask_avi_sync_wp_knowledge'); ?>
-          <button type="submit" name="ask_avi_sync_wp_knowledge" value="1" class="button button-small">Sync WP Posts Now</button>
+          <button type="submit" name="ask_avi_sync_wp_knowledge" value="1" class="button button-small">Sync WP Content Now</button>
         </form>
       </div>
       <div style="background:#fff;border:1px solid #ccd0d4;border-radius:6px;padding:12px 14px;">
@@ -458,7 +469,7 @@ function ask_avi_render_admin_page(): void {
     <?php if ($adminPwError !== ''): ?>
       <div class="notice notice-error is-dismissible"><p><?php echo esc_html($adminPwError); ?></p></div>
     <?php elseif ($knowledgeSynced): ?>
-      <div class="notice notice-success is-dismissible"><p>Live WordPress blog corpus re-indexed for Ask Avi RAG (<?php echo $liveCount; ?> published posts ready).</p></div>
+      <div class="notice notice-success is-dismissible"><p>Live WordPress posts &amp; pages corpus re-indexed for Ask Avi RAG (<?php echo $liveCount; ?> published items ready).</p></div>
     <?php elseif ($masterReset): ?>
       <div class="notice notice-success is-dismissible"><p>Master Prompt &amp; Reasoning Policy reset to built-in default.</p></div>
     <?php elseif ($adminPwSaved): ?>

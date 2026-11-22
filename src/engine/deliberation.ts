@@ -177,7 +177,7 @@ export function buildPass1PlanMessages(params: {
         '  "conversationShift": "initial | continuing | challenging | deepening | pivoting",',
         '  "priorCommitments": "concise summary of what earlier turns already established so the reply advances without repeating them (empty string if initial)",',
         '  "angles": ["2 to 4 distinct analytical angles, counter-perspectives, or tensions examining both the subject matter and Avi Perera\'s documented perspective or philosophical lens"],',
-        '  "archiveQueries": ["1 to 2 clean topical keyword phrases to search Avi Perera\'s writings, biography, and views (always populate when asking about Avi Perera\'s beliefs, life, background, work, or stance; e.g. \'buddhist belief philosophy\', \'biography cambridge bangkok\')"],',
+        '  "archiveQueries": ["1 to 3 clean topical keyword phrases to search Avi Perera\'s complete knowledge base: essays, website pages (Stance, About, CV, FAQ, Community / AI & Us, AI Academy, AI Resources Repository), AI Ethics Dashboard datasets, SovDash & LAWS Simulator, international law dossiers, and GitHub repositories (always populate when asking about Avi Perera\'s beliefs, life, background, work, projects, community, tools, or stance)"],',
         '  "webQueries": ["1 to 3 concise external factual/scholarly keyword queries (3-7 words, no conversational filler; use [] if purely about Avi Perera\'s personal life or personal beliefs unless external context adds value)"]',
         '}',
       ].join('\n'),
@@ -249,7 +249,7 @@ export function parsePlannerResult(
         : fallback.conversationShift;
 
     const webQueries = cleanArr(parsed.webQueries, 3);
-    const archiveQueries = cleanArr(parsed.archiveQueries, 2);
+    const archiveQueries = cleanArr(parsed.archiveQueries, 3);
 
     return {
       coreQuestion:

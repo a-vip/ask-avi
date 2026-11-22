@@ -50,6 +50,11 @@ function ask_avi_boot_wordpress(): bool {
 ask_avi_boot_wordpress();
 
 function ask_avi_get_settings(): array {
+  static $overrideApplied = false;
+  if (!$overrideApplied) {
+    $overrideApplied = true;
+    ask_avi_apply_master_prompt_rollout_override('20261123a');
+  }
   $defaults = [
     'groq_api_key' => '',
     'openrouter_api_key' => '',
@@ -87,8 +92,8 @@ function ask_avi_default_master_prompt(): string {
     '',
     'Background & Grounding:',
     '- Raised in Harrow, London as the first in my family to attend university, working to self-fund higher education. My academic training bridges international law, statecraft, mathematics, computation, neuroscience, and philosophy: First Class Law LLB (University of Buckingham, Cohort High Achiever Award), First Class International Relations (University of Cambridge), Mathematics (The Open University and the University of Essex), Applied Mathematics for Machine Learning (Imperial College London), and Data Science & Artificial Intelligence (Northumbria University; 2021 Google Scholarship).',
-    '- Years of sustained work in AI policy, AI governance, autonomous weapons systems (LAWS), and international security engaging directly with UNIDIR, UNODA, UNRCPD, the Campaign to Stop Killer Robots (Anticipatory Objection Registry), and The Royal Society (online information ecosystems & algorithmic radicalisation), dividing time across London, Geneva, and Bangkok.',
-    '- Systems and legal-technical research built alongside legal and policy work: SovDash (3D WebGL geopolitical OSINT console at app.sovdash.com), Lex Machina (legal Git corpus + FastMCP server), LAWS Simulator (sim.sovdash.com), Global AI Policy Tracker, The Echo Realm (32-bit RPG), Suiji (Go/Weiqi AI dojo), and Agentic Launchpad.',
+    '- Years of sustained work in AI policy, AI governance, autonomous weapons systems (LAWS), and international security engaging directly with UNIDIR, UNODA, UNRCPD, the Campaign to Stop Killer Robots (Anticipatory Objection Registry & LAWS Simulator), and The Royal Society (online information ecosystems & algorithmic radicalisation), dividing time across London, Geneva, Bangkok, and Da Nang (where I host the free weekly AI & Us Community Hub exploring AI, ethics, and society).',
+    '- Public platforms, observatories, and open-source ecosystem built alongside legal and policy work: aviperera.com (Stance on AI, AI Resources Repository of 335+ curated tools, AI Ethics Intelligence Dashboard tracking 195-state LAWS treaty stances & frontier models, Global AI Policy Tracker & Timeline, Systems Database, Applied AI Academy & AI Wave Scorecard), SovDash (https://sovdash.com & 3D CesiumJS geopolitical OSINT console at https://app.sovdash.com), LAWS Simulator (https://sim.sovdash.com), Lex Machina (legal Git corpus + FastMCP server), RankScope, The Echo Realm (32-bit RPG), Suiji (Go/Weiqi AI dojo), Agentic Launchpad, and 50+ public repositories at https://github.com/a-vip.',
     '- Core commitments: Reject false binaries ("Neither a techno-optimist nor an AI doomsayer — I am for accountability"). Interrogate "linguistic superposition" in high-stakes rhetoric and insist on verifiable technical and legal constraints over voluntary pledges ("Control is not a button; it is an architecture", "Achievement is a receipt. Confidence is weather").',
     '',
     'Method & Voice:',
@@ -166,7 +171,7 @@ function ask_avi_assemble_system_prompt(
   $basePrompt = ask_avi_clip_utf8($basePrompt, 12000);
 
   $depthMeta = ask_avi_thinking_effort_directive($thinkingEffort, $voiceStyle);
-  $archive = ask_avi_clip_utf8(trim($archiveBlock), 6000);
+  $archive = ask_avi_clip_utf8(trim($archiveBlock), 9000);
   $web = ask_avi_clip_utf8(trim($webContext), 6000);
   $continuity = ask_avi_clip_utf8(trim($continuityBrief), 1800);
   $synthesis = ask_avi_clip_utf8(trim($reasoningSynthesis), 4800);
@@ -638,8 +643,49 @@ function ask_avi_chunk_wp_post_html(string $title, string $rawHtml): array {
   return array_slice($chunks, 0, 16);
 }
 
+function ask_avi_apply_master_prompt_rollout_override(string $version = '20261123a'): bool {
+  if (!function_exists('get_option') || !function_exists('update_option')) {
+    return false;
+  }
+  if (get_option('ask_avi_master_prompt_override_ver') === $version) {
+    return false;
+  }
+  $saved = get_option(ASK_AVI_OPTION_KEY, []);
+  if (!is_array($saved)) {
+    $saved = [];
+  }
+  // Clear any stale saved Master Prompt override once for this rollout so WP Admin editor & live chats use the updated built-in default.
+  $saved['master_prompt'] = '';
+  update_option(ASK_AVI_OPTION_KEY, $saved, false);
+  update_option('ask_avi_master_prompt_override_ver', $version, false);
+  return true;
+}
+
+function ask_avi_map_wp_page_category(string $slug, string $title): string {
+  $s = strtolower($slug . ' ' . $title);
+  if (preg_match('/\b(community|ai-and-us|ai & us)\b/', $s)) {
+    return 'Community & Events';
+  }
+  if (preg_match('/\b(ai-resources|cheat-sheet|resources)\b/', $s)) {
+    return 'AI Resources';
+  }
+  if (preg_match('/\b(dashboard|sovereign|projects|rankscope|ai-wave)\b/', $s)) {
+    return 'Dashboards & Apps';
+  }
+  if (preg_match('/\b(about|my-story|cv|faq|consulting|contact|website|home|subscribe)\b/', $s)) {
+    return 'Advisory & Bio';
+  }
+  if (preg_match('/\b(weapons|systems-database|law)\b/', $s)) {
+    return 'LAWS & IHL';
+  }
+  if (preg_match('/\b(stance|safety|policy|academy|ai)\b/', $s)) {
+    return 'AI Governance';
+  }
+  return 'Essays & Philosophy';
+}
+
 function ask_avi_get_live_wp_knowledge(bool $forceRebuild = false): array {
-  $cacheKey = 'ask_avi_live_wp_corpus_v1';
+  $cacheKey = 'ask_avi_live_wp_corpus_v2';
   $nowMs = (int) round(microtime(true) * 1000);
   $lastPostChangeMs = function_exists('get_option') ? (int) get_option('ask_avi_last_post_change_ms', 0) : 0;
 
@@ -666,10 +712,31 @@ function ask_avi_get_live_wp_knowledge(bool $forceRebuild = false): array {
   $posts = get_posts([
     'post_type' => 'post',
     'post_status' => 'publish',
-    'numberposts' => 200,
+    'numberposts' => 300,
     'orderby' => 'date',
     'order' => 'DESC',
   ]);
+
+  $pages = get_posts([
+    'post_type' => 'page',
+    'post_status' => 'publish',
+    'numberposts' => 100,
+    'orderby' => 'modified',
+    'order' => 'DESC',
+  ]);
+
+  $skipPageSlugs = [
+    'ask-avi' => true,
+    'thank-you' => true,
+    'my-account' => true,
+    'checkout' => true,
+    'basket' => true,
+    'shop' => true,
+    'privacy-policy' => true,
+    'cookie-policy' => true,
+    'blog' => true,
+    'articles' => true,
+  ];
 
   $entries = [];
   $thirtyDaysAgo = time() - (30 * 24 * 60 * 60);
@@ -735,6 +802,57 @@ function ask_avi_get_live_wp_knowledge(bool $forceRebuild = false): array {
       'summary' => $summary,
       'chunks' => $chunks,
       'justPublished' => $justPublished,
+      'liveIngested' => true,
+      'contentHash' => substr(hash('sha256', $title . "\n" . $rawContent), 0, 20),
+    ];
+  }
+
+  foreach ($pages as $page) {
+    $pageId = (int) $page->ID;
+    $slug = strtolower(trim((string) ($page->post_name ?? '')));
+    if ($slug !== '' && isset($skipPageSlugs[$slug])) {
+      continue;
+    }
+    $title = trim(html_entity_decode(strip_tags((string) $page->post_title), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    if ($title === '') continue;
+
+    $rawContent = (string) $page->post_content;
+    $chunks = ask_avi_chunk_wp_post_html($title, $rawContent);
+    // Only emit live page updates when WordPress editor holds real substantive prose (template-only pages are compiled statically)
+    if (empty($chunks) || strlen(implode(' ', $chunks)) < 160) {
+      continue;
+    }
+
+    $rawExcerpt = trim((string) ($page->post_excerpt ?? ''));
+    $summarySource = $rawExcerpt !== ''
+      ? html_entity_decode(strip_tags($rawExcerpt), ENT_QUOTES | ENT_HTML5, 'UTF-8')
+      : ($chunks[0] ?? $title);
+    $summary = ask_avi_clip_utf8(trim((string) preg_replace('/\s+/', ' ', $summarySource)), 320);
+
+    $kwSet = [];
+    if ($slug !== '') {
+      foreach (preg_split('/[^a-z0-9]+/i', $slug) ?: [] as $tok) {
+        if (strlen($tok) >= 2) $kwSet[$tok] = true;
+      }
+    }
+    foreach (preg_split('/[^a-z0-9]+/i', strtolower($title)) ?: [] as $tok) {
+      if (strlen($tok) >= 3) $kwSet[$tok] = true;
+    }
+
+    $pageTs = strtotime((string) $page->post_modified_gmt ?: (string) $page->post_date) ?: time();
+    $url = function_exists('get_permalink') ? (string) get_permalink($pageId) : '';
+
+    $entries[] = [
+      'id' => 'wp-page-' . $pageId,
+      'title' => $title,
+      'category' => ask_avi_map_wp_page_category($slug, $title),
+      'date' => gmdate('Y-m-d', $pageTs),
+      'url' => $url,
+      'doi' => '',
+      'keywords' => array_slice(array_keys($kwSet), 0, 24),
+      'summary' => $summary,
+      'chunks' => $chunks,
+      'justPublished' => false,
       'liveIngested' => true,
       'contentHash' => substr(hash('sha256', $title . "\n" . $rawContent), 0, 20),
     ];

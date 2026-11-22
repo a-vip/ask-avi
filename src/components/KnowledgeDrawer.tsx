@@ -81,7 +81,7 @@ export function KnowledgeDrawer({
           <BookOpen size={17} />
           <div>
             <h2>Avi Knowledge Archive</h2>
-            <span className="proxy-grounding-tag">AI Proxy Corpus · Grounded in Avi Perera&apos;s writings</span>
+            <span className="proxy-grounding-tag">AI Proxy Corpus · Essays, site pages, dashboards, tools &amp; GitHub repos</span>
           </div>
         </div>
         <button
@@ -171,7 +171,7 @@ export function KnowledgeDrawer({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search essays, LAWS, projects, DOIs…"
+                placeholder="Search essays, pages, dashboards, repos, tools…"
                 aria-label="Search dossiers"
               />
             </div>

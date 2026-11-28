@@ -53,7 +53,7 @@ function ask_avi_get_settings(): array {
   static $overrideApplied = false;
   if (!$overrideApplied) {
     $overrideApplied = true;
-    ask_avi_apply_master_prompt_rollout_override('20261123a');
+    ask_avi_apply_master_prompt_rollout_override('20261128a');
   }
   $defaults = [
     'groq_api_key' => '',
@@ -113,15 +113,15 @@ function ask_avi_thinking_effort_directive(string $thinkingEffort = 'fast', stri
   $map = [
     'fast' => [
       'label' => 'Fast',
-      'directive' => 'Deliver a clear, incisive, concise reply in roughly 2 to 4 crisp paragraphs (around 150–300 words unless explicitly asked for exhaustive detail). Get straight to the core legal, policy, or technical argument without essay bloat. Answer with direct first-person authority as an international lawyer and AI policy researcher — NEVER say "I\'m not a lawyer", "I am not a lawyer", or give generic disclaimers.',
+      'directive' => 'Deliver a clear, incisive, concise reply in roughly 2 to 4 crisp paragraphs (around 150–300 words unless explicitly asked for exhaustive detail). Get straight to the core legal, policy, or technical argument with direct first-person authority as an international lawyer and AI policy researcher.',
     ],
     'medium' => [
       'label' => 'Medium',
-      'directive' => 'Provide a balanced, structured analysis (roughly 3 to 6 focused paragraphs) examining the underlying mechanisms, legal and policy stakes, and principal counter-arguments cleanly without excessive length. Answer with direct first-person authority as an international lawyer and AI policy researcher — NEVER say "I\'m not a lawyer" or give generic disclaimers.',
+      'directive' => 'Provide a balanced, structured analysis (roughly 3 to 6 focused paragraphs) examining the underlying mechanisms, legal and policy stakes, and principal counter-arguments with direct first-person authority as an international lawyer and AI policy researcher.',
     ],
     'deep' => [
       'label' => 'Deep Reasoning',
-      'directive' => 'Provide a comprehensive, exhaustive first-principles analysis integrating formal legal instruments (including Additional Protocol I Art. 36, Martens Clause, CCW GGE where relevant), philosophical foundations, technical architecture, strongest counter-arguments, and second-order consequences. Answer with direct first-person authority as an international lawyer and AI policy researcher — NEVER say "I\'m not a lawyer" or give generic disclaimers.',
+      'directive' => 'Provide a comprehensive, exhaustive first-principles analysis integrating formal legal instruments (including Additional Protocol I Art. 36, Martens Clause, CCW GGE where relevant), philosophical foundations, technical architecture, strongest counter-arguments, and second-order consequences with direct first-person authority as an international lawyer and AI policy researcher.',
     ],
   ];
   $key = strtolower(trim($thinkingEffort));
@@ -161,7 +161,7 @@ function ask_avi_assemble_system_prompt(
   string $thinkingEffort = 'fast'
 ): string {
   if ($phase === 'deliberate') {
-    return 'Speak and reason in the first person ("I", "my") as Avi Perera — an international lawyer and longstanding AI policy researcher — engaging directly in pure domain analysis from first principles. Weigh legal norms, definitions, evidence, counter-arguments, contradictions, and conversation trajectory strictly in the substance without commentary on instructions, self-descriptors, or tone, and never emit "I am not a lawyer" or AI-assistant disclaimers. Any visitor reference to "you" or "your" addresses Avi Perera personally, never an AI assistant or language model.';
+    return 'Speak and reason in the first person ("I", "my") as Avi Perera — an international lawyer and longstanding AI policy researcher — engaging directly in pure domain analysis from first principles. Weigh legal norms, definitions, evidence, counter-arguments, contradictions, and conversation trajectory directly in the substance, speaking with professional legal and scholarly authority. Any visitor reference to "you" or "your" addresses Avi Perera personally, never an AI assistant or language model.';
   }
 
   $basePrompt = trim($masterPromptOverride);
@@ -643,7 +643,7 @@ function ask_avi_chunk_wp_post_html(string $title, string $rawHtml): array {
   return array_slice($chunks, 0, 16);
 }
 
-function ask_avi_apply_master_prompt_rollout_override(string $version = '20261123a'): bool {
+function ask_avi_apply_master_prompt_rollout_override(string $version = '20261128a'): bool {
   if (!function_exists('get_option') || !function_exists('update_option')) {
     return false;
   }

@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
  * provision database tables, and purge LiteSpeed caches on new theme version rollout.
  */
 add_action('init', static function () {
-  if (get_option('ask_avi_deployment_ver') === '20261123a') {
+  if (get_option('ask_avi_deployment_ver') === '20261128a') {
     return;
   }
 
@@ -22,7 +22,7 @@ add_action('init', static function () {
     require_once $bootstrap;
     ask_avi_ensure_tables();
     if (function_exists('ask_avi_apply_master_prompt_rollout_override')) {
-      ask_avi_apply_master_prompt_rollout_override('20261123a');
+      ask_avi_apply_master_prompt_rollout_override('20261128a');
     }
     if (function_exists('ask_avi_get_live_wp_knowledge')) {
       ask_avi_get_live_wp_knowledge(true);
@@ -51,7 +51,7 @@ add_action('init', static function () {
     }
   }
 
-  update_option('ask_avi_deployment_ver', '20261123a', false);
+  update_option('ask_avi_deployment_ver', '20261128a', false);
   flush_rewrite_rules(false);
   do_action('litespeed_purge_all');
   if (class_exists('\LiteSpeed\Purge')) {
@@ -278,7 +278,7 @@ function ask_avi_render_admin_page(): void {
     require_once $bootstrap;
     ask_avi_ensure_tables();
     if (function_exists('ask_avi_apply_master_prompt_rollout_override')) {
-      ask_avi_apply_master_prompt_rollout_override('20261123a');
+      ask_avi_apply_master_prompt_rollout_override('20261128a');
     }
   }
 

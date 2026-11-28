@@ -3,17 +3,20 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Compass,
   Copy,
   ExternalLink,
   FileText,
   Globe,
   KeyRound,
+  Layers,
   Link2,
   LogIn,
   Mail,
   Pencil,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
@@ -23,7 +26,7 @@ import {
   Presentation,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatMessage, RetrievedSource, ThinkingEffort } from '../types/chat';
+import type { ChatMessage, ReasoningStep, RetrievedSource, ThinkingEffort } from '../types/chat';
 import { subscribeToDispatch } from '../utils/authClient';
 import {
   renderMarkdownToSafeHtml,
@@ -224,15 +227,78 @@ export function MessageBubble({
   // Auto-open reasoning timeline while streaming thinking; auto-fold cleanly when answer begins
   const isActivelyThinking = Boolean(message.isStreaming && message.isThinking && !message.content);
 
-  const sanitizedThoughts = useMemo(() => {
-    if (message.role !== 'assistant' || !message.thoughts) return '';
-    return sanitizeThinkingTrace(message.thoughts, !isActivelyThinking);
-  }, [message.role, message.thoughts, isActivelyThinking]);
+  // Build Claude-style structured reasoning activity steps (never dumps raw unfiltered CoT or prompt rules)
+  const displayReasoningSteps = useMemo<ReasoningStep[]>(() => {
+    if (message.role !== 'assistant') return [];
 
-  const renderedThoughtHtml = useMemo(() => {
-    if (!sanitizedThoughts) return '';
-    return renderMarkdownToSafeHtml(sanitizedThoughts, 0);
-  }, [sanitizedThoughts]);
+    if (message.reasoningSteps && message.reasoningSteps.length > 0) {
+      return message.reasoningSteps;
+    }
+
+    // Clean curated fallback for older saved chats or minimal turns without explicit step metadata
+    const fallback: ReasoningStep[] = [];
+    if (message.sources && message.sources.length > 0) {
+      fallback.push({
+        id: 'archive',
+        kind: 'archive',
+        title: `Consulted Avi's knowledge base`,
+        detail: `Reviewed ${message.sources.length} relevant reference${message.sources.length > 1 ? 's' : ''}.`,
+        items: message.sources.slice(0, 4).map((s) => s.entry.title),
+        status: 'done',
+      });
+    }
+    if (message.webSearchQueries && message.webSearchQueries.length > 0) {
+      fallback.push({
+        id: 'web',
+        kind: 'web',
+        title: 'Searched the web',
+        items: message.webSearchQueries,
+        status: 'done',
+      });
+    }
+    if (isActivelyThinking) {
+      fallback.push({
+        id: 'live-phase',
+        kind: 'synthesize',
+        title: message.thinkingPhase || 'Working through the question',
+        detail: 'Weighing relevant context and verifying sources before replying.',
+        status: 'running',
+      });
+    } else {
+      const cleanedLegacy = message.thoughts
+        ? sanitizeThinkingTrace(message.thoughts, true).replace(/\s+/g, ' ').trim()
+        : '';
+      if (cleanedLegacy) {
+        const compactLegacy =
+          cleanedLegacy.length > 220
+            ? `${cleanedLegacy.slice(0, 217).trimEnd()}…`
+            : cleanedLegacy;
+        fallback.push({
+          id: 'done-synth',
+          kind: 'synthesize',
+          title: 'Synthesised response',
+          detail: compactLegacy,
+          status: 'done',
+        });
+      } else if (fallback.length > 0) {
+        fallback.push({
+          id: 'done-synth',
+          kind: 'synthesize',
+          title: 'Synthesised response',
+          status: 'done',
+        });
+      }
+    }
+    return fallback;
+  }, [
+    message.role,
+    message.reasoningSteps,
+    message.sources,
+    message.webSearchQueries,
+    message.thinkingPhase,
+    message.thoughts,
+    isActivelyThinking,
+  ]);
 
   // Live seconds ticker while actively thinking
   useEffect(() => {
@@ -249,9 +315,7 @@ export function MessageBubble({
   }, [message.role, message.isStreaming, message.isThinking, message.createdAt]);
 
   const hasReasoningBlock = Boolean(
-    sanitizedThoughts ||
-      (message.webSearchQueries && message.webSearchQueries.length > 0) ||
-      isActivelyThinking
+    displayReasoningSteps.length > 0 || isActivelyThinking
   );
   const isThinkingOpen =
     userExpandedOverride !== null ? userExpandedOverride : isActivelyThinking;
@@ -497,56 +561,51 @@ export function MessageBubble({
 
             {isThinkingOpen && (
               <div className={`ag-thinking-body ${isActivelyThinking ? 'live-scroll' : ''}`}>
-                <div className="ag-timeline">
-                  {message.webSearchQueries && message.webSearchQueries.length > 0 && (
-                    <div className="ag-step">
-                      <span className="ag-step-dot">
-                        <Search size={10} />
-                      </span>
-                      <div className="ag-step-content">
-                        <div className="ag-step-title">Searched the web</div>
-                        <div className="ag-search-chips">
-                          {message.webSearchQueries.map((q, i) => (
-                            <span key={i} className="ag-search-chip">
-                              <Globe size={11} />
-                              <span>{q}</span>
-                            </span>
-                          ))}
+                <div className="ag-timeline" data-testid="claude-reasoning-steps">
+                  {displayReasoningSteps.map((step) => {
+                    const StepIcon =
+                      step.kind === 'plan'
+                        ? Compass
+                        : step.kind === 'archive'
+                          ? BookOpen
+                          : step.kind === 'web'
+                            ? Search
+                            : step.kind === 'explore'
+                              ? Layers
+                              : step.kind === 'critique'
+                                ? ShieldCheck
+                                : step.status === 'done'
+                                  ? Check
+                                  : Sparkles;
+                    const isRunning = step.status === 'running';
+                    return (
+                      <div key={step.id} className={`ag-step ${isRunning ? 'is-running' : 'is-done'}`}>
+                        <span className={`ag-step-dot ${isRunning ? 'running' : 'done'}`}>
+                          <StepIcon size={10} />
+                        </span>
+                        <div className="ag-step-content">
+                          <div className="ag-step-title">{step.title}</div>
+                          {step.detail && (
+                            <p className="ag-step-detail">{step.detail}</p>
+                          )}
+                          {step.items && step.items.length > 0 && (
+                            <div className="ag-search-chips">
+                              {step.items.map((item, idx) => (
+                                <span
+                                  key={`${step.id}-item-${idx}`}
+                                  className={`ag-search-chip ${step.kind === 'web' ? 'is-web' : ''}`}
+                                >
+                                  {step.kind === 'web' && <Globe size={10} />}
+                                  {step.kind === 'archive' && <BookOpen size={10} />}
+                                  <span>{item}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  )}
-
-                  {message.sources && message.sources.length > 0 && (
-                    <div className="ag-step">
-                      <span className="ag-step-dot">
-                        <BookOpen size={10} />
-                      </span>
-                      <div className="ag-step-content">
-                        <div className="ag-step-title">
-                          Checked {message.sources.length} relevant Avi reference
-                          {message.sources.length > 1 ? 's' : ''}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {renderedThoughtHtml ? (
-                    <div className="ag-step">
-                      <span className="ag-step-dot dot-pulse" />
-                      <div
-                        className="ag-step-content ag-thought-prose"
-                        dangerouslySetInnerHTML={{ __html: renderedThoughtHtml }}
-                      />
-                    </div>
-                  ) : isActivelyThinking ? (
-                    <div className="ag-step">
-                      <span className="ag-step-dot dot-pulse" />
-                      <div className="ag-step-content ag-thought-placeholder">
-                        Weighing angles and formulating a considered response…
-                      </div>
-                    </div>
-                  ) : null}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -810,13 +869,24 @@ export function MessageBubble({
                     </div>
                   ) : (
                     <>
-                      <div className="contextual-dispatch-copy">
-                        <Mail size={14} />
-                        <span>
-                          {message.isContentGap
-                            ? 'Following an edge topic not yet covered in a full essay — get notified when Avi publishes on this?'
-                            : 'Want Avi’s next essays & dispatches when new research goes live?'}
-                        </span>
+                      <div className="contextual-dispatch-head">
+                        <div className="contextual-dispatch-copy">
+                          <Mail size={14} />
+                          <span>
+                            {message.isContentGap
+                              ? 'Following an edge topic not yet covered in a full essay — get notified when Avi publishes on this?'
+                              : 'Want Avi’s next essays & dispatches when new research goes live?'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="contextual-dispatch-close"
+                          onClick={() => setDispatchDismissed(true)}
+                          aria-label="Dismiss newsletter suggestion"
+                          title="Dismiss"
+                        >
+                          <X size={13} />
+                        </button>
                       </div>
                       <form className="contextual-dispatch-form" onSubmit={handleSubmitDispatch}>
                         {!userEmail && (
@@ -840,15 +910,6 @@ export function MessageBubble({
                             : userEmail
                               ? 'Get new essays →'
                               : 'Notify me'}
-                        </button>
-                        <button
-                          type="button"
-                          className="contextual-dispatch-close"
-                          onClick={() => setDispatchDismissed(true)}
-                          aria-label="Dismiss newsletter suggestion"
-                          title="Dismiss"
-                        >
-                          <X size={13} />
                         </button>
                       </form>
                       {dispatchError && (

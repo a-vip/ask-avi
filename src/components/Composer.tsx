@@ -115,12 +115,28 @@ export function Composer({
   const [styleOpen, setStyleOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [popoverDir, setPopoverDir] = useState<'up' | 'down'>('up');
   const [linkMode, setLinkMode] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [attachError, setAttachError] = useState('');
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+
+  const anyMenuOpen = attachOpen || styleOpen || modelOpen;
+
+  const computePopoverDir = (anchorEl: HTMLElement | null, estimatedHeight: number): 'up' | 'down' => {
+    if (typeof window === 'undefined' || !anchorEl || window.innerWidth <= 640) {
+      return 'up';
+    }
+    const rect = anchorEl.getBoundingClientRect();
+    const spaceAbove = rect.top - 58;
+    const spaceBelow = window.innerHeight - rect.bottom - 16;
+    if (spaceAbove < estimatedHeight && spaceBelow > spaceAbove) {
+      return 'down';
+    }
+    return 'up';
+  };
 
   const rawContexts: AttachedContext[] =
     attachedContexts !== undefined
@@ -295,6 +311,17 @@ export function Composer({
 
   return (
     <div className={`composer-wrap ${centered ? 'centered' : 'docked'}`}>
+      {anyMenuOpen && (
+        <div
+          className="composer-sheet-backdrop"
+          aria-hidden="true"
+          onClick={() => {
+            setAttachOpen(false);
+            setStyleOpen(false);
+            setModelOpen(false);
+          }}
+        />
+      )}
       <div className="composer-pill">
         {items.length > 0 && (
           <div className="attached-chip-row">
@@ -393,6 +420,7 @@ export function Composer({
                   setModelOpen(false);
                   setAttachError('');
                   setLinkMode(false);
+                  setPopoverDir(computePopoverDir(attachMenuRef.current, 240));
                   setAttachOpen((p) => !p);
                 }}
                 title="Attach dossiers, PDFs, docs, slides, text files, or web links"
@@ -402,7 +430,19 @@ export function Composer({
               </button>
 
               {attachOpen && (
-                <div className="composer-popover composer-popover-context">
+                <div className={`composer-popover composer-popover-context ${popoverDir === 'down' ? 'open-down' : ''}`}>
+                  <div className="sheet-drag-handle" aria-hidden="true" />
+                  <div className="sheet-mobile-head">
+                    <span className="popover-title">Add Context</span>
+                    <button
+                      type="button"
+                      className="sheet-close-btn"
+                      onClick={() => setAttachOpen(false)}
+                      aria-label="Close context menu"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
                   <button
                     type="button"
                     className="popover-item"
@@ -524,6 +564,7 @@ export function Composer({
                 onClick={() => {
                   setAttachOpen(false);
                   setModelOpen(false);
+                  setPopoverDir(computePopoverDir(styleMenuRef.current, 260));
                   setStyleOpen((p) => !p);
                 }}
                 aria-expanded={styleOpen}
@@ -531,13 +572,29 @@ export function Composer({
                 title={`Thinking effort: ${activeEffort.label} — ${activeEffort.shortDesc}`}
               >
                 <EffortIcon size={13} className="effort-chip-icon" />
-                <span>{activeEffort.label}</span>
+                <span className={thinkingEffort === 'deep' ? 'hide-xs' : ''}>{activeEffort.label}</span>
+                {thinkingEffort === 'deep' && <span className="show-xs">Deep</span>}
                 <ChevronDown size={13} />
               </button>
 
               {styleOpen && (
-                <div className="composer-popover style-popover" role="menu" aria-label="Thinking effort">
-                  <div className="popover-title">Thinking Effort</div>
+                <div
+                  className={`composer-popover style-popover ${popoverDir === 'down' ? 'open-down' : ''}`}
+                  role="menu"
+                  aria-label="Thinking effort"
+                >
+                  <div className="sheet-drag-handle" aria-hidden="true" />
+                  <div className="popover-head-row">
+                    <div className="popover-title">Thinking Effort</div>
+                    <button
+                      type="button"
+                      className="sheet-close-btn"
+                      onClick={() => setStyleOpen(false)}
+                      aria-label="Close thinking effort menu"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
                   {THINKING_EFFORTS.map((effort) => (
                     <button
                       key={effort.id}
@@ -570,6 +627,7 @@ export function Composer({
                 onClick={() => {
                   setAttachOpen(false);
                   setStyleOpen(false);
+                  setPopoverDir(computePopoverDir(modelMenuRef.current, 420));
                   setModelOpen((p) => !p);
                 }}
                 aria-expanded={modelOpen}
@@ -582,21 +640,32 @@ export function Composer({
 
               {modelOpen && (
                 <div
-                  className="model-dropdown composer-model-dropdown"
+                  className={`model-dropdown composer-model-dropdown ${popoverDir === 'down' ? 'open-down' : ''}`}
                   role="listbox"
                   aria-label="Choose model"
                 >
+                  <div className="sheet-drag-handle" aria-hidden="true" />
                   <div className="dropdown-head">
                     <span>Model</span>
-                    <button
-                      type="button"
-                      className={`web-toggle-chip ${webSearchEnabled ? 'active' : ''}`}
-                      onClick={onToggleWebSearch}
-                      title="Toggle live internet search & reference grounding"
-                    >
-                      <Globe size={11} />
-                      <span>{webSearchEnabled ? 'Web Search On' : 'Web Search Off'}</span>
-                    </button>
+                    <div className="dropdown-head-actions">
+                      <button
+                        type="button"
+                        className={`web-toggle-chip ${webSearchEnabled ? 'active' : ''}`}
+                        onClick={onToggleWebSearch}
+                        title="Toggle live internet search & reference grounding"
+                      >
+                        <Globe size={11} />
+                        <span>{webSearchEnabled ? 'Web Search On' : 'Web Search Off'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="sheet-close-btn"
+                        onClick={() => setModelOpen(false)}
+                        aria-label="Close model selector"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
                   </div>
 
                   {ENGINE_OPTIONS.filter((opt) => isAdmin || opt.id !== 'custom-api').map((opt) => {

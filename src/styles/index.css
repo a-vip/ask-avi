@@ -873,6 +873,8 @@ a {
   color: var(--accent);
   font-size: 0.73rem;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .topbar-dossiers-btn {
@@ -885,6 +887,8 @@ a {
   background: var(--bg-elevated);
   font-size: 0.8rem;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -1306,6 +1310,8 @@ a {
   background: transparent;
   font-size: 0.76rem;
   color: var(--text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background 0.16s, color 0.16s;
 }
@@ -2348,8 +2354,9 @@ a {
 
 .msg-actions-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   margin-top: 10px;
 }
 
@@ -2363,6 +2370,8 @@ a {
   background: transparent;
   font-size: 0.75rem;
   color: var(--text-3);
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -4104,13 +4113,16 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
+  height: 32px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 0.78rem;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
@@ -4196,5 +4208,318 @@ a {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+/* ==========================================================================
+   Claude-Style Curated Reasoning Steps & Mobile / Cross-Device Polish (20261128a)
+   ========================================================================== */
+
+.show-sm,
+.show-xs {
+  display: none;
+}
+
+.icon-btn {
+  flex-shrink: 0;
+}
+
+.composer-model-btn,
+.send-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.composer-popover.open-down,
+.model-dropdown.composer-model-dropdown.open-down {
+  bottom: auto;
+  top: calc(100% + 10px);
+}
+
+.composer-sheet-backdrop,
+.sheet-drag-handle,
+.sheet-mobile-head,
+.sheet-close-btn {
+  display: none;
+}
+
+.popover-head-row,
+.dropdown-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.contextual-dispatch-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.contextual-dispatch-head .contextual-dispatch-copy {
+  align-items: flex-start;
+  line-height: 1.45;
+}
+
+.contextual-dispatch-head .contextual-dispatch-copy svg {
+  margin-top: 2px;
+}
+
+/* Claude-style Reasoning Step Timeline */
+.ag-step-dot.done {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  color: var(--accent);
+}
+
+.ag-step-dot.running {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06121f;
+  animation: pulseDot 1.3s infinite ease-in-out;
+}
+
+.ag-step-detail {
+  margin: 0 0 6px;
+  font-size: 0.77rem;
+  line-height: 1.48;
+  color: var(--text-3);
+}
+
+.ag-step:last-child .ag-step-detail:last-child {
+  margin-bottom: 0;
+}
+
+.ag-step.is-done .ag-step-title {
+  color: var(--text-2);
+  margin-bottom: 3px;
+}
+
+.ag-step.is-running .ag-step-title {
+  color: var(--text);
+  margin-bottom: 3px;
+}
+
+.ag-search-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-search-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .hide-sm {
+    display: none !important;
+  }
+
+  .show-sm {
+    display: inline !important;
+  }
+
+  .topbar {
+    height: 50px;
+    padding: 0 10px;
+    gap: 6px;
+    overflow: hidden;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .topbar .icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .topbar-signin-save-btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 0.74rem;
+    gap: 5px;
+  }
+
+  .topbar-dossiers-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .temp-toggle-btn.active-pill {
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  /* Native-feeling Bottom Sheet for Composer Popovers (zero top/side clipping!) */
+  .composer-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(3, 8, 16, 0.56);
+    backdrop-filter: blur(2px);
+    z-index: 210;
+  }
+
+  .sheet-drag-handle {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    margin: 2px auto 8px;
+  }
+
+  .sheet-mobile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2px;
+  }
+
+  .sheet-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: none;
+    background: var(--bg-hover);
+    color: var(--text-2);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .model-dropdown.composer-model-dropdown,
+  .composer-popover {
+    position: fixed !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: max(10px, env(safe-area-inset-bottom)) !important;
+    top: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    max-height: min(74dvh, 520px) !important;
+    overflow-y: auto;
+    border-radius: 18px;
+    padding: 10px 10px 14px;
+    z-index: 220;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.52);
+  }
+
+  .msg-assistant-row {
+    gap: 8px;
+  }
+
+  .msg-assistant-body {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .msg-actions-bar {
+    gap: 4px;
+  }
+
+  .msg-action-btn {
+    padding: 4px 7px;
+    font-size: 0.74rem;
+  }
+
+  .msg-vote-group {
+    margin-left: 0;
+  }
+
+  .followup-chip {
+    border-radius: 13px;
+    padding: 8px 12px;
+    line-height: 1.4;
+    width: 100%;
+  }
+
+  .contextual-dispatch-input {
+    min-width: 0;
+    flex: 1 1 160px;
+  }
+}
+
+@media (max-width: 520px) {
+  .hide-xs {
+    display: none !important;
+  }
+
+  .show-xs {
+    display: inline !important;
+  }
+
+  .composer-pill {
+    padding: 10px 10px 9px;
+    border-radius: 18px;
+  }
+
+  .composer-toolbar {
+    gap: 4px;
+  }
+
+  .composer-tools-left,
+  .composer-tools-right {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .tool-chip-btn {
+    padding: 5px 8px;
+    font-size: 0.74rem;
+    gap: 4px;
+    height: 30px;
+  }
+
+  .composer-model-btn {
+    padding: 4px 6px;
+    font-size: 0.75rem;
+    gap: 3px;
+    max-width: 132px;
+    height: 30px;
+  }
+
+  .composer-model-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .composer-tools-right .mic-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .send-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .effort-hint-line {
+    font-size: 0.71rem;
+    padding: 0 6px;
+    text-wrap: balance;
+  }
+}
+
+@media (max-width: 390px) {
+  .topbar-export-btn {
+    display: none;
+  }
+
+  .composer-model-btn {
+    max-width: 112px;
+    font-size: 0.72rem;
   }
 }

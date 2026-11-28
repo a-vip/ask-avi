@@ -440,6 +440,7 @@ export default function App() {
                       ...m,
                       content: update.content,
                       thoughts: update.thoughts,
+                      reasoningSteps: update.reasoningSteps,
                       isThinking: update.isThinking,
                       thinkingMs: update.thinkingMs,
                       thinkingPhase: update.thinkingPhase,
@@ -456,6 +457,7 @@ export default function App() {
         const finalFields: Partial<ChatMessage> = {
           content: result.content,
           thoughts: result.thoughts,
+          reasoningSteps: result.reasoningSteps,
           isThinking: false,
           thinkingMs: result.thinkingMs,
           thinkingPhase: undefined,

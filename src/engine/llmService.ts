@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   CustomApiConfig,
   EngineId,
+  ReasoningStep,
   RetrievedSource,
   ThinkingEffort,
   VoiceStyle,
@@ -11,7 +12,11 @@ import type {
 } from '../types/chat';
 import { formatContextsForPrompt } from '../utils/contextExtractor';
 import { separateLeakedCotFromAnswer } from '../utils/cotSeparator';
-import { sanitizeThinkingTrace } from '../utils/thinking';
+import {
+  generateContextualFollowUps,
+  isPersonalOrConversationalQuery,
+} from '../utils/followUps';
+import { sanitizeThinkingTrace, scrubAccidentalLegalDisclaimer } from '../utils/thinking';
 import {
   alignCitedSources,
   mergeCandidateSources,
@@ -124,6 +129,7 @@ function formatApiErrorMessage(
 export interface StreamProgressPayload {
   content: string;
   thoughts: string;
+  reasoningSteps?: ReasoningStep[];
   isThinking: boolean;
   thinkingMs: number;
   thinkingPhase?: string;
@@ -224,35 +230,32 @@ function mergeDistinctWebItems(
   return out;
 }
 
-function deriveCitedFollowUps(
-  citedArchive: RetrievedSource[],
-  citedWeb: WebSource[],
-  answerText: string
-): string[] {
-  const suggestions: string[] = [];
-  const lowerAns = answerText.toLowerCase();
+function upsertReasoningStep(steps: ReasoningStep[], nextStep: ReasoningStep): ReasoningStep[] {
+  const idx = steps.findIndex((s) => s.id === nextStep.id);
+  if (idx === -1) {
+    return [...steps, nextStep];
+  }
+  const copy = [...steps];
+  copy[idx] = { ...copy[idx], ...nextStep };
+  return copy;
+}
 
-  if (lowerAns.includes('article 36') || lowerAns.includes('ihl') || lowerAns.includes('humanitarian')) {
-    suggestions.push('How would you test that in an Article 36 legal review?');
-  }
-  if (lowerAns.includes('spinoza') || lowerAns.includes('causal') || lowerAns.includes('incentive')) {
-    suggestions.push('Where does that framework hit its hardest legal or institutional limit?');
-  }
-  if (citedArchive.length > 0) {
-    const first = citedArchive[0].entry;
-    if (!lowerAns.includes(first.title.toLowerCase().slice(0, 20))) {
-      suggestions.push(`How does this connect with "${first.title}"?`);
-    }
-  } else if (citedWeb.length > 0) {
-    suggestions.push('What primary evidence or counter-case challenges that source?');
-  }
-  if (suggestions.length < 2) {
-    suggestions.push('What is the strongest counter-argument to this conclusion?');
-  }
-  if (suggestions.length < 2) {
-    suggestions.push('How does that play out when incentives fail in practice?');
-  }
-  return Array.from(new Set(suggestions)).slice(0, 2);
+function finalizeReasoningSteps(steps: ReasoningStep[]): ReasoningStep[] {
+  return steps.map((s) =>
+    s.status === 'running'
+      ? {
+          ...s,
+          status: 'done',
+          title:
+            s.kind === 'synthesize'
+              ? 'Synthesised response'
+              : s.kind === 'web'
+                ? 'Searched the web'
+                : s.title,
+          detail: s.kind === 'synthesize' ? undefined : s.detail,
+        }
+      : s
+  );
 }
 
 export function resolveEffectiveProxyUrl(customProxyUrl?: string): string {
@@ -525,6 +528,7 @@ class AviLLMService {
     webSources: WebSource[];
     webSearchQueries: string[];
     accumulatedThoughts: string;
+    reasoningSteps: ReasoningStep[];
     continuityBrief: string;
     reasoningSynthesis: string;
     topRagScore: number;
@@ -546,7 +550,12 @@ class AviLLMService {
     let archiveSources: RetrievedSource[] = [...initialSources];
     let webSources: WebSource[] = [];
     const thoughtSections: string[] = [];
+    let steps: ReasoningStep[] = [];
     let activePhaseLabel = '';
+
+    const setStep = (step: ReasoningStep) => {
+      steps = upsertReasoningStep(steps, step);
+    };
 
     const publishThoughts = (liveSection = '', phaseLabel = activePhaseLabel) => {
       activePhaseLabel = phaseLabel;
@@ -554,6 +563,7 @@ class AviLLMService {
       params.onUpdate({
         content: '',
         thoughts: sanitizeThinkingTrace(combined, false),
+        reasoningSteps: steps.map((s) => ({ ...s })),
         isThinking: true,
         thinkingMs: Math.max(200, Date.now() - pipelineStartedAt),
         thinkingPhase: activePhaseLabel || undefined,
@@ -572,6 +582,7 @@ class AviLLMService {
         webSources: [],
         webSearchQueries: [],
         accumulatedThoughts: '',
+        reasoningSteps: [],
         continuityBrief: '',
         reasoningSynthesis: '',
         topRagScore: 0,
@@ -583,6 +594,18 @@ class AviLLMService {
 
     // Fast effort bypasses intermediate deliberation passes for crisp, direct answers
     if (effort === 'fast') {
+      if (archiveSources.length > 0) {
+        setStep({
+          id: 'archive',
+          kind: 'archive',
+          title: `Consulted Avi's knowledge base`,
+          detail: `Checked ${archiveSources.length} relevant reference${archiveSources.length > 1 ? 's' : ''} across essays, pages, dashboards, and repos.`,
+          items: archiveSources.slice(0, 4).map((s) => s.entry.title),
+          status: 'done',
+        });
+        publishThoughts('', `Checking ${archiveSources.length} knowledge source${archiveSources.length > 1 ? 's' : ''}`);
+      }
+
       if (params.webSearchEnabled && params.query.trim().length >= 12) {
         const recentUserHint = params.history
           .filter((m) => m.role === 'user')
@@ -591,6 +614,14 @@ class AviLLMService {
           .join(' ');
         const kw = extractSearchKeywords(params.query, recentUserHint);
         if (kw) {
+          setStep({
+            id: 'web',
+            kind: 'web',
+            title: 'Searching the web',
+            detail: 'Checking external sources for current facts and references.',
+            items: [kw],
+            status: 'running',
+          });
           publishThoughts('', 'Checking live references');
           const quickWeb = await fetchTargetedWebResearch([kw], {
             userSignal: params.signal,
@@ -603,8 +634,28 @@ class AviLLMService {
           if (quickWeb.webSources.length > 0) {
             webSources = mergeDistinctWebItems(webSources, quickWeb.webSources, 4);
           }
+          setStep({
+            id: 'web',
+            kind: 'web',
+            title: 'Searched the web',
+            detail:
+              webSources.length > 0
+                ? `Reviewed ${webSources.length} external reference${webSources.length > 1 ? 's' : ''}.`
+                : 'Checked live references for additional context.',
+            items: webSearchQueries.length > 0 ? webSearchQueries : [kw],
+            status: 'done',
+          });
         }
       }
+
+      setStep({
+        id: 'synthesize',
+        kind: 'synthesize',
+        title: 'Drafting concise response',
+        detail: 'Distilling the core insight into a clear, direct reply.',
+        status: 'running',
+      });
+      publishThoughts('', 'Drafting concise response');
 
       const candidates = mergeCandidateSources(archiveSources, webSources);
       const formatted = splitFormattedCandidateBlocks(candidates);
@@ -632,7 +683,9 @@ class AviLLMService {
       const topRagScore = archiveSources.reduce((mx, s) => Math.max(mx, s.score), 0);
       const ragMatchCount = archiveSources.length;
       const isContentGap =
-        params.query.trim().length >= 18 && (topRagScore < 6.2 || ragMatchCount === 0);
+        !isPersonalOrConversationalQuery(params.query) &&
+        params.query.trim().length >= 24 &&
+        (topRagScore < 6.2 || ragMatchCount === 0);
       const gapTopic = isContentGap
         ? params.query.replace(/\s+/g, ' ').trim().slice(0, 180)
         : undefined;
@@ -645,6 +698,7 @@ class AviLLMService {
         webSources: formatted.webCandidates,
         webSearchQueries,
         accumulatedThoughts: '',
+        reasoningSteps: steps.map((s) => ({ ...s })),
         continuityBrief,
         reasoningSynthesis,
         topRagScore,
@@ -659,6 +713,15 @@ class AviLLMService {
     const stage1Phase = isFollowUp
       ? 'Mapping follow-up shift & conversation history'
       : 'Decomposing core question & research angles';
+    setStep({
+      id: 'plan',
+      kind: 'plan',
+      title: isFollowUp ? 'Reviewing conversation context' : 'Framing the question',
+      detail: isFollowUp
+        ? 'Tracking how this follow-up builds on prior turns and identifying angles to verify.'
+        : 'Breaking down the core inquiry and identifying the strongest angles to examine.',
+      status: 'running',
+    });
     publishThoughts(
       isFollowUp
         ? 'Reviewing the conversation arc and framing the follow-up inquiry…'
@@ -679,6 +742,14 @@ class AviLLMService {
     });
     const plan: PlannerResult = parsePlannerResult(planPass.summary, params.query, params.history);
     thoughtSections.push(formatPlanForThinking(plan, isFollowUp));
+    setStep({
+      id: 'plan',
+      kind: 'plan',
+      title: isFollowUp ? 'Mapped follow-up focus' : 'Framed the question',
+      detail: plan.coreQuestion,
+      items: plan.angles.slice(0, 3),
+      status: 'done',
+    });
     publishThoughts('', stage1Phase);
 
     // Research Pass A: Resolved Internal Archive RAG + Targeted Open Web & Academic Search
@@ -698,6 +769,17 @@ class AviLLMService {
             effort === 'deep' ? 6 : 5
           );
 
+    if (archiveSources.length > 0) {
+      setStep({
+        id: 'archive',
+        kind: 'archive',
+        title: `Consulted Avi's knowledge base`,
+        detail: `Reviewed ${archiveSources.length} relevant reference${archiveSources.length > 1 ? 's' : ''} across essays, pages, dashboards, and repos.`,
+        items: archiveSources.slice(0, 4).map((s) => s.entry.title),
+        status: 'done',
+      });
+    }
+
     const researchPhase =
       archiveSources.length > 0
         ? `Examining ${archiveSources.length} knowledge source${archiveSources.length > 1 ? 's' : ''} (${archiveSources[0].entry.title.slice(0, 38)}…)`
@@ -705,6 +787,15 @@ class AviLLMService {
     publishThoughts('', researchPhase);
 
     if (params.webSearchEnabled && plan.webQueries.length > 0) {
+      setStep({
+        id: 'web',
+        kind: 'web',
+        title: 'Searching the web',
+        detail: 'Gathering live web and academic references to verify current facts.',
+        items: plan.webQueries,
+        status: 'running',
+      });
+      publishThoughts('', 'Searching live web & academic references');
       const roundA = await fetchTargetedWebResearch(plan.webQueries, {
         userSignal: params.signal,
         maxSources: effort === 'deep' ? 5 : 4,
@@ -716,6 +807,17 @@ class AviLLMService {
       if (roundA.webSources.length > 0) {
         webSources = mergeDistinctWebItems(webSources, roundA.webSources, 6);
       }
+      setStep({
+        id: 'web',
+        kind: 'web',
+        title: 'Searched the web',
+        detail:
+          webSources.length > 0
+            ? `Reviewed ${webSources.length} external reference${webSources.length > 1 ? 's' : ''} for verification.`
+            : 'Checked external references for corroborating detail.',
+        items: webSearchQueries.length > 0 ? webSearchQueries : plan.webQueries,
+        status: 'done',
+      });
       publishThoughts('', researchPhase);
     }
 
@@ -731,6 +833,13 @@ class AviLLMService {
         .join('\n\n');
 
       const stage2Phase = 'Conducting first-principles domain & evidence analysis';
+      setStep({
+        id: 'explore',
+        kind: 'explore',
+        title: 'Weighing perspectives & evidence',
+        detail: 'Examining legal norms, underlying mechanisms, and retrieved sources from first principles.',
+        status: 'running',
+      });
       publishThoughts('', stage2Phase);
 
       const explorePass = await this.streamDeliberationPass({
@@ -759,6 +868,16 @@ class AviLLMService {
       const exploreDisplay = extractFollowUpQueries(explorePass.display).cleanAnalysis;
       const { cleanAnalysis, followUpQueries } = extractFollowUpQueries(explorePass.summary);
       round2CleanAnalysis = cleanAnalysis;
+      setStep({
+        id: 'explore',
+        kind: 'explore',
+        title: 'Examined perspectives & evidence',
+        detail:
+          followUpQueries.length > 0
+            ? 'Completed first-principles analysis and identified follow-up leads to verify.'
+            : 'Completed first-principles analysis across the retrieved evidence.',
+        status: 'done',
+      });
       if (exploreDisplay) {
         thoughtSections.push(`**Examining perspectives & evidence**\n\n${exploreDisplay}`);
         publishThoughts('', stage2Phase);
@@ -767,9 +886,26 @@ class AviLLMService {
       if (effort === 'deep') {
         // Research Pass B: Adaptive Secondary Retrieval driven by Stage 2 discoveries
         if (params.webSearchEnabled && followUpQueries.length > 0 && !params.signal?.aborted) {
+          setStep({
+            id: 'web',
+            kind: 'web',
+            title: 'Following secondary research leads',
+            detail: 'Cross-checking targeted follow-up leads uncovered during analysis.',
+            items: mergeUniqueQueries(webSearchQueries, followUpQueries),
+            status: 'running',
+          });
+          publishThoughts('', 'Following secondary research leads');
           const extraRag = knowledgeIndex.multiSearch(followUpQueries, { topK: 2, minScore: 4.5 });
           if (extraRag.sources.length > 0) {
-            archiveSources = mergeDistinctArchiveSources(archiveSources, extraRag.sources, 5);
+            archiveSources = mergeDistinctArchiveSources(archiveSources, extraRag.sources, 6);
+            setStep({
+              id: 'archive',
+              kind: 'archive',
+              title: `Consulted Avi's knowledge base`,
+              detail: `Reviewed ${archiveSources.length} relevant reference${archiveSources.length > 1 ? 's' : ''} across essays, pages, dashboards, and repos.`,
+              items: archiveSources.slice(0, 4).map((s) => s.entry.title),
+              status: 'done',
+            });
           }
           const roundB = await fetchTargetedWebResearch(followUpQueries, {
             userSignal: params.signal,
@@ -782,6 +918,14 @@ class AviLLMService {
           if (roundB.webSources.length > 0) {
             webSources = mergeDistinctWebItems(webSources, roundB.webSources, 7);
           }
+          setStep({
+            id: 'web',
+            kind: 'web',
+            title: 'Searched the web',
+            detail: `Reviewed ${webSources.length} external reference${webSources.length === 1 ? '' : 's'} across initial and follow-up searches.`,
+            items: webSearchQueries,
+            status: 'done',
+          });
           publishThoughts('', 'Following secondary research leads');
         }
 
@@ -794,6 +938,13 @@ class AviLLMService {
             .join('\n\n');
 
           const stage3Phase = 'Stress-testing counter-arguments & edge cases';
+          setStep({
+            id: 'critique',
+            kind: 'critique',
+            title: 'Stress-testing counter-arguments',
+            detail: 'Challenging assumptions, checking legal/institutional edge cases, and verifying citations.',
+            status: 'running',
+          });
           publishThoughts('', stage3Phase);
 
           const critiquePass = await this.streamDeliberationPass({
@@ -816,6 +967,13 @@ class AviLLMService {
             },
           });
           round3Critique = critiquePass.summary;
+          setStep({
+            id: 'critique',
+            kind: 'critique',
+            title: 'Verified counter-arguments & edge cases',
+            detail: 'Checked strongest objections, tensions across sources, and factual grounding.',
+            status: 'done',
+          });
           if (critiquePass.display) {
             thoughtSections.push(`**Stress-testing counter-arguments & context**\n\n${critiquePass.display}`);
             publishThoughts('', stage3Phase);
@@ -840,11 +998,20 @@ class AviLLMService {
     const topRagScore = archiveSources.reduce((mx, s) => Math.max(mx, s.score), 0);
     const ragMatchCount = archiveSources.length;
     const isContentGap =
-      params.query.trim().length >= 18 && (topRagScore < 6.2 || ragMatchCount === 0);
+      !isPersonalOrConversationalQuery(params.query) &&
+      params.query.trim().length >= 24 &&
+      (topRagScore < 6.2 || ragMatchCount === 0);
     const gapTopic = isContentGap
       ? (plan.coreQuestion || params.query).replace(/\s+/g, ' ').trim().slice(0, 180)
       : undefined;
 
+    setStep({
+      id: 'synthesize',
+      kind: 'synthesize',
+      title: 'Synthesising response',
+      detail: 'Organising verified reasoning and citations into a clear, grounded answer.',
+      status: 'running',
+    });
     publishThoughts('', 'Synthesising first-person response');
 
     return {
@@ -855,6 +1022,7 @@ class AviLLMService {
       webSources: formatted.webCandidates,
       webSearchQueries,
       accumulatedThoughts: sanitizeThinkingTrace(thoughtSections.join('\n\n---\n\n'), true),
+      reasoningSteps: steps.map((s) => ({ ...s })),
       continuityBrief,
       reasoningSynthesis,
       topRagScore,
@@ -980,12 +1148,14 @@ class AviLLMService {
           return this.consumeSseResponse({
             response: res,
             protocol: 'openai',
+            query: params.query,
             engineUsed: params.engineId,
             modelLabel: formatOpenModelLabel(model, providerName),
             candidateSources: delib.candidates,
             retrievalMs,
             initialQueries: delib.webSearchQueries,
             accumulatedPrefixThoughts: delib.accumulatedThoughts,
+            initialReasoningSteps: delib.reasoningSteps,
             pipelineStartedAt,
             delibMeta: finalMeta,
             onUpdate: params.onUpdate,
@@ -1078,12 +1248,14 @@ class AviLLMService {
         return this.consumeSseResponse({
           response: proxyRes,
           protocol: protocolHeader === 'gemini' ? 'gemini' : 'openai',
+          query: params.query,
           engineUsed: params.engineId,
           modelLabel: modelHeader || 'Open-Source Cloud Proxy',
           candidateSources: delib.candidates,
           retrievalMs,
           initialQueries: delib.webSearchQueries,
           accumulatedPrefixThoughts: delib.accumulatedThoughts,
+          initialReasoningSteps: delib.reasoningSteps,
           pipelineStartedAt,
           delibMeta: finalMeta,
           onUpdate: params.onUpdate,
@@ -1337,12 +1509,14 @@ class AviLLMService {
     return this.consumeSseResponse({
       response,
       protocol: protocolHeader === 'openai' ? 'openai' : 'gemini',
+      query: params.query,
       engineUsed: params.engineId,
       modelLabel: resolvedModelLabel,
       candidateSources: delib.candidates,
       retrievalMs,
       initialQueries: delib.webSearchQueries,
       accumulatedPrefixThoughts: delib.accumulatedThoughts,
+      initialReasoningSteps: delib.reasoningSteps,
       pipelineStartedAt,
       delibMeta: finalMeta,
       onUpdate: params.onUpdate,
@@ -1415,15 +1589,45 @@ class AviLLMService {
       throw new Error(formatApiErrorMessage('Custom API', res.status, errBody, res.statusText));
     }
 
+    const customSteps: ReasoningStep[] = [];
+    if (sources.length > 0) {
+      customSteps.push({
+        id: 'archive',
+        kind: 'archive',
+        title: `Consulted Avi's knowledge base`,
+        detail: `Checked ${sources.length} relevant reference${sources.length > 1 ? 's' : ''}.`,
+        items: sources.slice(0, 4).map((s) => s.entry.title),
+        status: 'done',
+      });
+    }
+    if (webSearchQueries.length > 0) {
+      customSteps.push({
+        id: 'web',
+        kind: 'web',
+        title: 'Searched the web',
+        detail: `Reviewed ${webSources.length} external source${webSources.length === 1 ? '' : 's'}.`,
+        items: webSearchQueries,
+        status: 'done',
+      });
+    }
+    customSteps.push({
+      id: 'synthesize',
+      kind: 'synthesize',
+      title: 'Synthesising response',
+      status: 'running',
+    });
+
     return this.consumeSseResponse({
       response: res,
       protocol: 'openai',
+      query: params.query,
       engineUsed: 'custom-api',
       modelLabel: cfg.modelName,
       candidateSources: candidates,
       retrievalMs,
       initialQueries: webSearchQueries,
       accumulatedPrefixThoughts: '',
+      initialReasoningSteps: customSteps,
       pipelineStartedAt,
       delibMeta: { thinkingEffort: effort },
       onUpdate: params.onUpdate,
@@ -1433,12 +1637,14 @@ class AviLLMService {
   private async consumeSseResponse(opts: {
     response: Response;
     protocol: 'gemini' | 'openai';
+    query: string;
     engineUsed: EngineId;
     modelLabel: string;
     candidateSources: CandidateSource[];
     retrievalMs: number;
     initialQueries: string[];
     accumulatedPrefixThoughts: string;
+    initialReasoningSteps?: ReasoningStep[];
     pipelineStartedAt: number;
     delibMeta?: {
       topRagScore?: number;
@@ -1461,6 +1667,7 @@ class AviLLMService {
     let webSearchQueries = [...opts.initialQueries];
     let streamWebSources: WebSource[] = [];
     const supportedGroundedUrls = new Set<string>();
+    let liveSteps: ReasoningStep[] = (opts.initialReasoningSteps ?? []).map((s) => ({ ...s }));
 
     const mergeThoughts = (pass4Thoughts: string, flush: boolean): string => {
       const cleanedPass4 = sanitizeThinkingTrace(pass4Thoughts.trimStart(), flush);
@@ -1474,9 +1681,10 @@ class AviLLMService {
         .filter(Boolean)
         .join('\n\n');
       const isThinkingNow = sep.cleanAnswer.length === 0 || sep.isHoldingBack;
+      const scrubbedAnswer = scrubAccidentalLegalDisclaimer(sep.cleanAnswer);
       return {
         thoughts: mergeThoughts(combinedPass4Thoughts, flushPartial || !isThinkingNow),
-        answer: sep.cleanAnswer,
+        answer: scrubbedAnswer,
         isThinking: isThinkingNow,
       };
     };
@@ -1486,6 +1694,18 @@ class AviLLMService {
       if (state.answer.length > 0 && !thinkingEndedAt) {
         thinkingEndedAt = Date.now();
       }
+      if (webSearchQueries.length > 0 && !liveSteps.some((s) => s.kind === 'web')) {
+        liveSteps = upsertReasoningStep(liveSteps, {
+          id: 'web',
+          kind: 'web',
+          title: 'Searched the web',
+          detail: 'Grounded response with live web search results.',
+          items: webSearchQueries,
+          status: 'done',
+        });
+      }
+      const stepsForUi = state.isThinking ? liveSteps.map((s) => ({ ...s })) : finalizeReasoningSteps(liveSteps);
+
       const grounded =
         supportedGroundedUrls.size > 0
           ? streamWebSources.filter((ws) => supportedGroundedUrls.has(ws.url))
@@ -1497,6 +1717,7 @@ class AviLLMService {
       opts.onUpdate({
         content: liveAligned ? liveAligned.content : state.answer,
         thoughts: state.thoughts,
+        reasoningSteps: stepsForUi,
         isThinking: state.isThinking,
         thinkingMs: (thinkingEndedAt || Date.now()) - startedAt,
         thinkingPhase: state.isThinking ? 'Synthesising first-person response' : undefined,
@@ -1572,10 +1793,25 @@ class AviLLMService {
         ? streamWebSources.filter((ws) => supportedGroundedUrls.has(ws.url))
         : [];
     const aligned = alignCitedSources(finalState.answer, opts.candidateSources, extraGrounded);
+    if (webSearchQueries.length > 0 && !liveSteps.some((s) => s.kind === 'web')) {
+      liveSteps = upsertReasoningStep(liveSteps, {
+        id: 'web',
+        kind: 'web',
+        title: 'Searched the web',
+        detail:
+          aligned.webSources.length > 0
+            ? `Grounded with ${aligned.webSources.length} live web source${aligned.webSources.length > 1 ? 's' : ''}.`
+            : 'Checked live web references.',
+        items: webSearchQueries,
+        status: 'done',
+      });
+    }
+    const finalSteps = finalizeReasoningSteps(liveSteps);
 
     return {
       content: aligned.content,
       thoughts: finalState.thoughts,
+      reasoningSteps: finalSteps,
       isThinking: false,
       thinkingMs: finalThinkingMs,
       webSearchQueries,
@@ -1584,7 +1820,12 @@ class AviLLMService {
       modelLabel: opts.modelLabel,
       sources: aligned.sources,
       retrievalMs: opts.retrievalMs,
-      followUps: deriveCitedFollowUps(aligned.sources, aligned.webSources, aligned.content),
+      followUps: generateContextualFollowUps({
+        query: opts.query,
+        answerText: aligned.content,
+        citedArchive: aligned.sources,
+        citedWeb: aligned.webSources,
+      }),
       ...(opts.delibMeta ?? {}),
     };
   }

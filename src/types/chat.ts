@@ -63,11 +63,29 @@ export interface AttachedContext {
   trimmed?: boolean;
 }
 
+export type ReasoningStepKind =
+  | 'plan'
+  | 'archive'
+  | 'web'
+  | 'explore'
+  | 'critique'
+  | 'synthesize';
+
+export interface ReasoningStep {
+  id: string;
+  kind: ReasoningStepKind;
+  title: string;
+  detail?: string;
+  items?: string[];
+  status: 'running' | 'done';
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   thoughts?: string;
+  reasoningSteps?: ReasoningStep[];
   thinkingMs?: number;
   thinkingPhase?: string;
   isThinking?: boolean;

@@ -48,7 +48,10 @@ export function TopBar({
         )}
 
         {isTemporaryChat && (
-          <span className="temp-badge" title="This chat will not be saved to browser history">
+          <span
+            className="temp-badge hide-sm"
+            title="Temporary chat: this conversation will not be saved"
+          >
             <EyeOff size={13} />
             <span>Temporary</span>
           </span>
@@ -68,15 +71,23 @@ export function TopBar({
             }
           >
             <LogIn size={14} />
-            <span>{hasMessages ? 'Sign in to save chat' : 'Sign in'}</span>
+            {hasMessages ? (
+              <>
+                <span className="hide-sm">Sign in to save chat</span>
+                <span className="show-sm">Save chat</span>
+              </>
+            ) : (
+              <span>Sign in</span>
+            )}
           </button>
         )}
 
         <button
           type="button"
-          className={`icon-btn ${isTemporaryChat ? 'active-pill' : ''}`}
+          className={`icon-btn temp-toggle-btn ${isTemporaryChat ? 'active-pill' : ''}`}
           onClick={onToggleTemporary}
-          title={isTemporaryChat ? 'Switch to saved chat' : 'Temporary chat (not saved)'}
+          aria-pressed={isTemporaryChat}
+          title={isTemporaryChat ? 'Temporary chat active — click to save chats' : 'Temporary chat (not saved)'}
           aria-label="Toggle temporary chat"
         >
           <EyeOff size={17} />
@@ -85,7 +96,7 @@ export function TopBar({
         {canExport && (
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn topbar-export-btn"
             onClick={onExportChat}
             title="Export conversation as Markdown"
             aria-label="Export conversation as Markdown"
@@ -99,6 +110,7 @@ export function TopBar({
           className={`topbar-dossiers-btn ${knowledgeOpen ? 'active' : ''}`}
           onClick={onToggleKnowledge}
           title="Open Avi Dossiers Explorer"
+          aria-label="Open Avi Dossiers Explorer"
         >
           <BookOpen size={15} />
           <span className="hide-xs">Dossiers</span>

@@ -110,7 +110,11 @@ const META_REASONING_SENTENCE_RES: RegExp[] = [
   /\balways\s+check\s+facts\.\s*$/i,
   /\b(?:will|must|should|also\s+need\s+to)\s+(?:present|portray|frame|position)\s+(?:himself|myself|Avi(?:\s+Perera)?)\s+as\b/i,
   /\b(?:polymath|hardworking|diligent)\b.*\b(?:persona|underplay|developer|image|tone|prompt|instruction|attribute)\b/i,
-  /\b(?:never|do\s+not|must\s+not)\s+(?:say|claim|state|emit)\s+["']?I(?:'m|\s+am)\s+not\s+a\s+lawyer\b/i,
+  /\b(?:never|do\s+not|must\s+not|should\s+not)\s+(?:say|claim|state|emit|mention)\b[^\n.?!]*(?:not\s+a\s+lawyer|legal\s+advice|internal\s+working\s+notes|disclaimers?|american\s+spelling|jokes?|levity)\b/i,
+  /\b(?:we|i)\s+must\s+(?:also\s+)?(?:keep|maintain|use|not\s+use|not\s+mention|mention)\b[^\n.?!]*(?:instructions?|tone|levity|jokes?|disclaimers?|spelling|working\s+notes|not\s+a\s+lawyer|legal\s+advice|transcript)\b/i,
+  /\b(?:american\s+spelling|spelled\s+with\s+["']?[sz]["']?|["']favour["']\s*,\s*["']organisation["'])\b/i,
+  /\b(?:no\s+jokes,\s*no\s+levity|maintain\s+a\s+serious\s+tone|within\s+the\s+instructions)\b/i,
+  /\b(?:internal\s+working\s+notes|this\s+is\s+not\s+legal\s+advice)\b/i,
   /\bunderplay(?:ing)?\s+(?:him|myself|Avi(?:\s+Perera)?)\s+as\s+(?:just\s+)?(?:a\s+)?developer\b/i,
   /^\s*(?:will|must|should|also\s+need\s+to|we\s+need\s+to)\s+(?:not\s+)?fabricate\b/i,
   /\b(?:the\s+user\s+(?:is\s+asking|asks)\s*:?\s*["“])/i,
@@ -120,7 +124,7 @@ const META_REASONING_SENTENCE_RES: RegExp[] = [
 ];
 
 const PENDING_META_PREFIX_RE =
-  /^(?:they\s+want|the\s+user\s+(?:asks|is\s+asking|wants)|we\s+(?:have\s+to|need\s+to\s+(?:follow|respond|keep|comply|weave)|should\s+(?:not|incorporate)|also\s+need|must)|i\s+(?:need|should|must)\s+(?:to\s+)?(?:use|cite|keep|answer|respond|comply|adopt|produce|present)|as\s+per\b|per\s+developer|developer\s+inst|system\s+inst|make\s+sure\s+british|use\s+["']?i["']?|use\s+(?:live\s+web\s+findings|archive\s+references)|no\s+(?:cosplay|invented\s+details|robotic)|comply\s+with|now\s+(?:to\s+comply|produce\s+final)|calendly|will\s+(?:adopt|not\s+fabricate|produce|write|present|use\s+["']?i["']?)|must\s+(?:avoid\s+meta|not\s+(?:mention|give\s+a?\s*canned|provide\s+any\s+disallowed|fabricate|underplay|say\s+i(?:'m|\s+am)\s+not\s+a\s+lawyer)|reason\s+in\s+first|think\s+slowly|be\s+candid|explain)|also\s+incorporate\s+his|provide\s+citations|then\s+(?:the\s+)?answer\s+should|proper\s+citation|notice\s+how\s+this)/i;
+  /^(?:they\s+want|the\s+user\s+(?:asks|is\s+asking|wants)|we\s+(?:have\s+to|need\s+to\s+(?:follow|respond|keep|comply|weave)|should\s+(?:not|incorporate)|also\s+need|must|can\s+mention\s+that\s+we\s+have\s+not)|so\s+we\s+use\s+["']?(?:favour|organisation|programme|analyse)|i\s+(?:need|should|must)\s+(?:to\s+)?(?:use|cite|keep|answer|respond|comply|adopt|produce|present)|as\s+per\b|per\s+developer|developer\s+inst|system\s+inst|make\s+sure\s+british|use\s+["']?i["']?|use\s+(?:live\s+web\s+findings|archive\s+references)|no\s+(?:cosplay|invented\s+details|robotic|jokes)|comply\s+with|now\s+(?:to\s+comply|produce\s+final)|calendly|will\s+(?:adopt|not\s+fabricate|produce|write|present|use\s+["']?i["']?)|must\s+(?:avoid\s+meta|not\s+(?:mention|give\s+a?\s*canned|provide\s+any\s+disallowed|fabricate|underplay|say\s+i(?:'m|\s+am)\s+not\s+a\s+lawyer)|reason\s+in\s+first|think\s+slowly|be\s+candid|explain)|also\s+incorporate\s+his|provide\s+citations|then\s+(?:the\s+)?answer\s+should|proper\s+citation|notice\s+how\s+this)/i;
 
 const ABBREV_END_RE = /\b(?:e\.g|i\.e|et\s+al|cf|vs|v|Dr|Mr|Ms|Mrs|Prof|U\.S|U\.K|etc)\.$/i;
 
@@ -187,6 +191,8 @@ export function sanitizeThinkingTrace(raw: string, flushPartial = false): string
   const lines = normalized.split('\n');
   const outputLines: string[] = [];
 
+  const seenSentenceKeys = new Set<string>();
+
   for (let li = 0; li < lines.length; li += 1) {
     const line = lines[li];
     const trimmedLine = line.trim();
@@ -212,14 +218,25 @@ export function sanitizeThinkingTrace(raw: string, flushPartial = false): string
     }
 
     const { parts, trailingIncomplete } = splitSentencesPreservingLists(line);
-    const keptParts = parts.filter((s) => !isMetaSentence(s));
+    const keptParts: string[] = [];
+    for (const s of parts) {
+      if (isMetaSentence(s)) continue;
+      // Repetition-loop guard: drop exact or near-exact repeated sentences inside reasoning
+      const normKey = s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      if (normKey.length >= 16 && seenSentenceKeys.has(normKey)) continue;
+      if (normKey.length >= 16) seenSentenceKeys.add(normKey);
+      keptParts.push(s);
+    }
 
     if (trailingIncomplete) {
       const strippedTail = trailingIncomplete.replace(/^\s*(?:[-*•+]|\d+\.)\s+/, '');
       const holdBackTail =
         !flushPartial && isLastLine && PENDING_META_PREFIX_RE.test(strippedTail);
       if (!holdBackTail && !isMetaSentence(trailingIncomplete)) {
-        keptParts.push(trailingIncomplete);
+        const normKey = trailingIncomplete.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        if (normKey.length < 16 || !seenSentenceKeys.has(normKey)) {
+          keptParts.push(trailingIncomplete);
+        }
       }
     }
 
@@ -232,4 +249,16 @@ export function sanitizeThinkingTrace(raw: string, flushPartial = false): string
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * Defensive post-guard in case an upstream open-weight model ever emits a generic
+ * "I'm not a lawyer, but..." disclaimer prefix despite system identity grounding.
+ */
+export function scrubAccidentalLegalDisclaimer(answer: string): string {
+  if (!answer) return answer;
+  return answer.replace(
+    /^\s*(?:(?:I['’]m|I\s+am)\s+not\s+a\s+lawyer(?:\s*,?\s*(?:and\s+this\s+is\s+not\s+legal\s+advice)?)?\s*,?\s*(?:but|however|though)\s+)/i,
+    ''
+  );
 }

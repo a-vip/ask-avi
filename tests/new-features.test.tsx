@@ -18,7 +18,8 @@ import { llmService } from '../src/engine/llmService';
 import { knowledgeIndex } from '../src/engine/rag';
 import type { ChatMessage, ChatThread } from '../src/types/chat';
 import { DEFAULT_SETTINGS, loadSettings, loadThreads, mergeThreadLists, saveThreads } from '../src/utils/storage';
-import { sanitizeThinkingTrace } from '../src/utils/thinking';
+import { generateContextualFollowUps, isPersonalOrConversationalQuery } from '../src/utils/followUps';
+import { sanitizeThinkingTrace, scrubAccidentalLegalDisclaimer } from '../src/utils/thinking';
 
 describe('Ask Avi v20261119a feature suite', () => {
   const roots: Array<{ root: Root; container: HTMLDivElement }> = [];
@@ -242,7 +243,8 @@ describe('Ask Avi v20261119a feature suite', () => {
     });
     expect(brief.continuityBrief).toContain('REGISTER GUARDRAIL');
     expect(brief.continuityBrief).toContain('international lawyer');
-    expect(brief.continuityBrief).toContain("I'm not a lawyer");
+    expect(brief.continuityBrief).toContain('direct first-person legal and policy authority');
+    expect(brief.continuityBrief).not.toContain('NEVER say');
   });
 
   it('shows Contextual Dispatch Opt-In card when a response detects a content gap or reaches turn 2+', () => {
@@ -562,5 +564,93 @@ describe('Ask Avi v20261119a feature suite', () => {
       reasoningEffort: 'low',
       maxTokens: 1600,
     });
+  });
+
+  it('renders Claude-style structured reasoning steps without exposing raw CoT loops or prompt rules, and generates contextual follow-ups', () => {
+    // 1. Repetition loop & leaked instruction scrubbing in sanitizeThinkingTrace
+    const loopedRaw = [
+      'We must also keep the answer within the instructions: no jokes, no levity, no disclaimers.',
+      'We must not mention "I am not a lawyer" or "this is not legal advice." '.repeat(12),
+      'We must not mention the internal working notes.',
+      'So we use "favour", "organisation", "programme", "analyse", etc. We must not use American spelling.',
+      'Article 36 requires states to evaluate whether autonomous targeting systems comply with IHL.',
+      'Article 36 requires states to evaluate whether autonomous targeting systems comply with IHL.',
+    ].join('\n');
+    const cleaned = sanitizeThinkingTrace(loopedRaw, true);
+    expect(cleaned).not.toMatch(/not a lawyer|legal advice|internal working notes|american spelling|no jokes|favour/i);
+    expect(cleaned.match(/Article 36 requires states/g)).toHaveLength(1);
+
+    // 2. Defensive accidental disclaimer prefix scrub
+    expect(scrubAccidentalLegalDisclaimer("I'm not a lawyer, but under Article 36 states must review weapons.")).toBe(
+      'under Article 36 states must review weapons.'
+    );
+
+    // 3. Claude-style MessageBubble renders curated reasoningSteps and never exposes raw message.thoughts
+    const bubble = mount(
+      <MessageBubble
+        message={{
+          id: 'a-claude-steps',
+          role: 'assistant',
+          createdAt: Date.now() - 4000,
+          thinkingMs: 4000,
+          content: 'Under Article 36, legal reviews cannot be a one-off checkbox.',
+          thoughts: 'We must not mention "I am not a lawyer". So we use "favour", "organisation".',
+          reasoningSteps: [
+            {
+              id: 'plan',
+              kind: 'plan',
+              title: 'Framed the question',
+              detail: 'Evaluating Article 36 weapons reviews for adaptive AI.',
+              items: ['Continuous updates', 'Command responsibility'],
+              status: 'done',
+            },
+            {
+              id: 'archive',
+              kind: 'archive',
+              title: "Consulted Avi's knowledge base",
+              detail: 'Reviewed 2 relevant references across essays and dossiers.',
+              items: ['Meaningful Human Control (MHC)'],
+              status: 'done',
+            },
+            {
+              id: 'synthesize',
+              kind: 'synthesize',
+              title: 'Synthesised response',
+              status: 'done',
+            },
+          ],
+          isStreaming: false,
+        }}
+        isLastAssistant={true}
+        onEditUserMessage={vi.fn()}
+        onRegenerate={vi.fn()}
+        onFollowUpClick={vi.fn()}
+        onInspectSource={vi.fn()}
+        onFeedback={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />
+    );
+    const toggleBtn = bubble.querySelector<HTMLButtonElement>('.ag-thinking-header');
+    expect(toggleBtn).not.toBeNull();
+    act(() => {
+      toggleBtn?.click();
+    });
+    const stepsEl = bubble.querySelector('[data-testid="claude-reasoning-steps"]');
+    expect(stepsEl?.textContent).toContain('Framed the question');
+    expect(stepsEl?.textContent).toContain("Consulted Avi's knowledge base");
+    expect(stepsEl?.textContent).toContain('Synthesised response');
+    expect(stepsEl?.textContent).not.toMatch(/not a lawyer|favour|organisation/i);
+
+    // 4. Contextual follow-ups match personal/location queries instead of generic debate prompts
+    const daNangFollowUps = generateContextualFollowUps({
+      query: 'Where are you right now',
+      answerText:
+        "I'm currently in Da Nang, Vietnam, where I'm running the weekly 'AI & Us' community hub and coordinating a handful of open-source projects on the ground. I split my time between London, Geneva, Bangkok and Da Nang.",
+    });
+    expect(daNangFollowUps).toHaveLength(2);
+    expect(daNangFollowUps.join(' ')).toMatch(/AI & Us|Da Nang|open-source/i);
+    expect(daNangFollowUps.join(' ')).not.toMatch(/strongest counter-argument|incentives fail/i);
+    expect(isPersonalOrConversationalQuery('Where are you right now')).toBe(true);
+    expect(isPersonalOrConversationalQuery('How does Article 36 govern continuously learning autonomous drones?')).toBe(false);
   });
 });

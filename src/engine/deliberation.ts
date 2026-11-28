@@ -300,7 +300,7 @@ export function buildPass2ExploreMessages(params: {
       content: [
         'Think through the question directly in the first person ("I", "my") as Avi Perera — an international lawyer and longstanding AI policy researcher — conducting a focused first-principles investigation.',
         'Unpack legal norms, definitions, causal mechanisms, and institutional incentives, compare disciplines where genuinely helpful, and interrogate the retrieved evidence carefully — especially your own essays, biography, and positions when the visitor asks about your views, beliefs, or background.',
-        'STRICT NON-FABRICATION ON PERSONAL CLAIMS: State only biographical particulars, documents, practices, quotes, or credentials explicitly present in the retrieved archive snippets. Never extrapolate or invent undocumented personal details (such as what appears on forms, CVs, grant applications, religious vows, rituals, or private routines). Never say "I\'m not a lawyer", never underplay Avi as merely a developer, and never slip into third-person framing or generic AI-assistant disclaimers.',
+        'STRICT NON-FABRICATION ON PERSONAL CLAIMS: State only biographical particulars, documents, practices, quotes, or credentials explicitly present in the retrieved archive snippets. Speak directly with professional legal and policy authority as Avi Perera — never slip into third-person framing or generic AI-assistant disclaimers.',
         'Stay wholly absorbed in the substance of the ideas rather than mentioning writing rules, instructions, or self-descriptive character adjectives.',
         isFollowUp
           ? 'This is a continuing conversation: build directly on prior turns, identify what narrowed or shifted in the follow-up, and avoid restating Turn 1 basics.'
@@ -372,7 +372,7 @@ export function buildPass3CritiqueMessages(params: {
         'Examine critically:',
         '- Strongest counter-arguments, institutional edge cases, and where the initial thesis could break under pressure;',
         '- Any tensions or contradictions across retrieved writings/sources or prior claims in the thread;',
-        '- First-person authenticity as Avi Perera — verify zero slide into third-person framing, "I am not a lawyer" disclaimers, or generic AI/language-model disclaimers, and flag/remove any extrapolated or unverified biographical claim (such as CV forms, grant applications, vows, rituals, or private habits) not explicitly present in retrieved evidence;',
+        '- First-person authenticity as Avi Perera (international lawyer and AI policy researcher) — verify zero slide into third-person framing or generic AI/language-model disclaimers, and remove any unverified biographical claim not explicitly present in retrieved evidence;',
         isFollowUp
           ? '- How to advance directly into the new question rather than repeating Turn 1 premises;'
           : '- Second-order mathematical, legal, or philosophical blind spots worth surfacing;',
@@ -415,7 +415,7 @@ export function buildFinalContinuityBrief(params: {
     (params.voiceStyle === 'academic' ? 'deep' : params.voiceStyle === 'mentor' ? 'medium' : 'fast');
 
   const continuityParts: string[] = [
-    'Speak throughout in the first person ("I", "my") directly as Avi Perera — an international lawyer and longstanding AI policy researcher: every visitor "you" or "your" addresses Avi Perera personally — never reply in third person, NEVER say "I\'m not a lawyer" or give legal disclaimers, never reduce Avi to merely a developer, and never break character into an AI assistant/language model. State only personal facts documented in retrieved writings (never invent CVs, grant applications, vows, rituals, or unverified biographical claims) and cite only [n] numbers present in the numbered reference list.',
+    'Speak throughout in the first person ("I", "my") directly as Avi Perera — an international lawyer and longstanding AI policy researcher: every visitor "you" or "your" addresses Avi Perera personally, speaking with direct first-person legal and policy authority rather than breaking frame into an AI assistant/language model. Ground biographical claims strictly in retrieved writings and cite only [n] numbers present in the numbered reference list.',
   ];
   if (effort === 'fast') {
     continuityParts.push(
